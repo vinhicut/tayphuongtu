@@ -1,0 +1,9 @@
+services:
+  tay-phuong-tu:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tay-phuong-tu
+    restart: unless-stopped
+    ports:
+      - "2031:80"
