@@ -323,7 +323,7 @@ function GoogleCommentGate({ user, onLogin, onLogout }) {
             const binaryPayload = atob(encodedPayload);
             const payloadText = new TextDecoder('utf-8').decode(Uint8Array.from(binaryPayload, (character) => character.charCodeAt(0)));
             const payload = JSON.parse(payloadText);
-            const nextUser = { name: repairUtf8Name(payload.name || 'Thành viên'), email: (payload.email || '').toLowerCase(), picture: payload.picture || '' };
+            const nextUser = { name: repairUtf8Name(payload.name || 'Thành viên'), email: (payload.email || '').toLowerCase(), emailVerified: payload.email_verified === true, idToken: response.credential, picture: payload.picture || '' };
             localStorage.setItem('tayphuongtu_google_user', JSON.stringify(nextUser));
             onLogin(nextUser);
           } catch { onLogin(null); }
@@ -347,13 +347,11 @@ function GoogleCommentGate({ user, onLogin, onLogout }) {
 function WatchLessonPage() {
   const [lessons, setLessons] = useState([]);
   const [selected, setSelected] = useState(lessons[0] || null);
-  const [comments, setComments] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('tayphuongtu_comments') || '[]'); } catch { return []; }
-  });
+  const [comments, setComments] = useState([]);
   const [user, setUser] = useState(() => {
     try {
       const savedUser = JSON.parse(localStorage.getItem('tayphuongtu_google_user') || 'null');
-      if (!savedUser) return null;
+      if (!savedUser?.idToken) { localStorage.removeItem('tayphuongtu_google_user'); return null; }
       const name = repairUtf8Name(savedUser.name);
       if (/[ÃÄÂá»]/.test(name)) { localStorage.removeItem('tayphuongtu_google_user'); return null; }
       return { ...savedUser, name };
@@ -361,16 +359,22 @@ function WatchLessonPage() {
   });
   const [comment, setComment] = useState('');
   useEffect(() => {
+    fetch('/api/comments').then((response) => response.ok ? response.json() : []).then(setComments).catch(() => {});
+  }, []);
+  useEffect(() => {
     fetch('/api/lessons').then((response) => response.ok ? response.json() : []).then((items) => {
       setLessons(items);
       setSelected(items[0] || null);
     }).catch(() => {});
   }, []);
-  const addComment = (event) => {
+  const addComment = async (event) => {
     event.preventDefault();
-    if (!user || !comment.trim()) return;
-    const next = [{ id: Date.now(), text: comment.trim(), author: user.name, picture: user.picture }, ...comments];
-    setComments(next); localStorage.setItem('tayphuongtu_comments', JSON.stringify(next)); setComment('');
+    if (!user?.idToken || !comment.trim()) return;
+    const response = await fetch('/api/comments', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.idToken}` }, body: JSON.stringify({ text: comment.trim() }) });
+    if (!response.ok) return;
+    const savedComment = await response.json();
+    setComments((items) => [savedComment, ...items]);
+    setComment('');
   };
   const logout = () => { localStorage.removeItem('tayphuongtu_google_user'); setUser(null); };
   return <div className="watch-page">

@@ -23,6 +23,13 @@ db.exec(`
     youtube_id TEXT NOT NULL,
     source_type TEXT NOT NULL DEFAULT 'youtube',
     created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS comments (
+    id TEXT PRIMARY KEY,
+    text TEXT NOT NULL,
+    author TEXT NOT NULL,
+    picture TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
   )
 `);
 
@@ -40,27 +47,51 @@ function toLesson(row) {
   };
 }
 
-async function requireAdmin(req, res, next) {
+async function getGoogleUser(req) {
   const token = req.headers.authorization?.startsWith('Bearer ')
     ? req.headers.authorization.slice(7)
     : '';
-  if (!token || !googleClientId) return res.status(401).json({ error: 'Chưa xác thực tài khoản.' });
+  if (!token || !googleClientId) return null;
   try {
     const ticket = await new OAuth2Client(googleClientId).verifyIdToken({ idToken: token, audience: googleClientId });
     const payload = ticket.getPayload();
-    if (payload?.email?.toLowerCase() !== adminEmail || payload.email_verified !== true) {
-      return res.status(403).json({ error: 'Tài khoản không có quyền quản lý bài viết.' });
-    }
-    next();
+    if (!payload?.email || payload.email_verified !== true) return null;
+    return payload;
   } catch {
-    res.status(401).json({ error: 'Phiên đăng nhập Google không hợp lệ hoặc đã hết hạn.' });
+    return null;
   }
+}
+
+async function requireUser(req, res, next) {
+  const user = await getGoogleUser(req);
+  if (!user) return res.status(401).json({ error: 'Phiên đăng nhập Google không hợp lệ hoặc đã hết hạn.' });
+  req.googleUser = user;
+  next();
+}
+
+async function requireAdmin(req, res, next) {
+  const user = await getGoogleUser(req);
+  if (!user) return res.status(401).json({ error: 'Chưa xác thực tài khoản.' });
+  if (user.email.toLowerCase() !== adminEmail) return res.status(403).json({ error: 'Tài khoản không có quyền quản lý bài viết.' });
+  req.googleUser = user;
+  next();
 }
 
 app.get('/api/healthz', (_req, res) => res.json({ ok: true }));
 app.get('/api/lessons', (_req, res) => {
   const rows = db.prepare('SELECT * FROM lessons ORDER BY created_at DESC').all();
   res.json(rows.map(toLesson));
+});
+app.get('/api/comments', (_req, res) => {
+  const rows = db.prepare('SELECT * FROM comments ORDER BY created_at DESC').all();
+  res.json(rows.map((row) => ({ id: row.id, text: row.text, author: row.author, picture: row.picture, createdAt: row.created_at })));
+});
+app.post('/api/comments', requireUser, (req, res) => {
+  const text = req.body?.text?.trim();
+  if (!text) return res.status(400).json({ error: 'Bình luận không được để trống.' });
+  const comment = { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, text, author: req.googleUser.name || req.googleUser.email, picture: req.googleUser.picture || '', createdAt: new Date().toISOString() };
+  db.prepare('INSERT INTO comments (id, text, author, picture, created_at) VALUES (?, ?, ?, ?, ?)').run(comment.id, comment.text, comment.author, comment.picture, comment.createdAt);
+  res.status(201).json(comment);
 });
 
 app.post('/api/lessons', requireAdmin, (req, res) => {
