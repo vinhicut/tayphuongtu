@@ -7,5 +7,13 @@ services:
         VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID}
     container_name: tay-phuong-tu
     restart: unless-stopped
+    environment:
+      VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID}
+      DB_PATH: /data/tayphuongtu.db
     ports:
       - "2031:80"
+    volumes:
+      - tay-phuong-tu-data:/data
+
+volumes:
+  tay-phuong-tu-data:

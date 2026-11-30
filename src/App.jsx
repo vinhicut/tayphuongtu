@@ -44,10 +44,8 @@ function repairUtf8Name(value) {
   return repaired;
 }
 
-function UploadPage() {
-  const [lessons, setLessons] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('tayphuongtu_lessons') || '[]'); } catch { return []; }
-  });
+function UploadPage({ user }) {
+  const [lessons, setLessons] = useState([]);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [video, setVideo] = useState(null);
@@ -57,8 +55,8 @@ function UploadPage() {
   const [editingId, setEditingId] = useState(null);
 
   useEffect(() => {
-    localStorage.setItem('tayphuongtu_lessons', JSON.stringify(lessons.filter((lesson) => lesson.sourceType === 'youtube')));
-  }, [lessons]);
+    fetch('/api/lessons').then((response) => response.ok ? response.json() : []).then(setLessons).catch(() => setMessage('Không thể tải danh sách bài học từ máy chủ.'));
+  }, []);
 
   const chooseVideo = (file) => {
     if (!file) return;
@@ -70,15 +68,22 @@ function UploadPage() {
     setMessage('');
   };
 
-  const publishLesson = (event) => {
+  const publishLesson = async (event) => {
     event.preventDefault();
     const youtubeId = getYoutubeId(youtubeUrl.trim());
     if (!title.trim() || (sourceType === 'youtube' ? !youtubeId : !video)) {
       setMessage('Hãy nhập tên bài học và chọn video trước khi đăng.');
       return;
     }
-    const lesson = { title: title.trim(), description: description.trim(), video: video || { name: `YouTube · ${youtubeId}` }, youtubeId, sourceType, id: editingId || `${Date.now()}-${title}` };
-    setLessons((items) => editingId ? items.map((item) => item.id === editingId ? lesson : item) : [lesson, ...items]);
+    const lesson = { title: title.trim(), description: description.trim(), youtubeId, id: editingId || `${Date.now()}-${title}` };
+    const response = await fetch(editingId ? `/api/lessons/${editingId}` : '/api/lessons', {
+      method: editingId ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.idToken}` },
+      body: JSON.stringify(lesson),
+    });
+    if (!response.ok) { setMessage((await response.json().catch(() => ({}))).error || 'Không thể lưu bài học.'); return; }
+    const savedLesson = await response.json();
+    setLessons((items) => editingId ? items.map((item) => item.id === editingId ? savedLesson : item) : [savedLesson, ...items]);
     setTitle('');
     setDescription('');
     setVideo(null);
@@ -166,6 +171,7 @@ function GoogleSignInButton({ onLogin, onFailure }) {
               name: repairUtf8Name(payload.name || 'Thành viên'),
               email: (payload.email || '').toLowerCase(),
               emailVerified: payload.email_verified === true,
+              idToken: response.credential,
               picture: payload.picture || '',
             });
           } catch {
@@ -209,7 +215,7 @@ function ManagementAccessGate() {
     setUser(nextUser);
   };
 
-  if (user?.email?.toLowerCase() === ADMIN_EMAIL && user?.emailVerified === true) return <UploadPage />;
+  if (user?.email?.toLowerCase() === ADMIN_EMAIL && user?.emailVerified === true && user?.idToken) return <UploadPage user={user} />;
 
   return (
     <div className="upload-page">
@@ -321,9 +327,7 @@ function GoogleCommentGate({ user, onLogin, onLogout }) {
 }
 
 function WatchLessonPage() {
-  const [lessons] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('tayphuongtu_lessons') || '[]'); } catch { return []; }
-  });
+  const [lessons, setLessons] = useState([]);
   const [selected, setSelected] = useState(lessons[0] || null);
   const [comments, setComments] = useState(() => {
     try { return JSON.parse(localStorage.getItem('tayphuongtu_comments') || '[]'); } catch { return []; }
@@ -338,6 +342,12 @@ function WatchLessonPage() {
     } catch { return null; }
   });
   const [comment, setComment] = useState('');
+  useEffect(() => {
+    fetch('/api/lessons').then((response) => response.ok ? response.json() : []).then((items) => {
+      setLessons(items);
+      setSelected(items[0] || null);
+    }).catch(() => {});
+  }, []);
   const addComment = (event) => {
     event.preventDefault();
     if (!user || !comment.trim()) return;
