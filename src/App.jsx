@@ -55,8 +55,26 @@ function UploadPage({ user }) {
   const [editingId, setEditingId] = useState(null);
 
   useEffect(() => {
-    fetch('/api/lessons').then((response) => response.ok ? response.json() : []).then(setLessons).catch(() => setMessage('Không thể tải danh sách bài học từ máy chủ.'));
-  }, []);
+    const loadLessons = async () => {
+      try {
+        const response = await fetch('/api/lessons');
+        const items = response.ok ? await response.json() : [];
+        if (items.length > 0) { setLessons(items); return; }
+        const oldLessons = JSON.parse(localStorage.getItem('tayphuongtu_lessons') || '[]').filter((lesson) => lesson.youtubeId);
+        const migrated = [];
+        for (const oldLesson of oldLessons) {
+          const migrationResponse = await fetch('/api/lessons', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.idToken}` },
+            body: JSON.stringify({ id: oldLesson.id, title: oldLesson.title, description: oldLesson.description || '', youtubeId: oldLesson.youtubeId }),
+          });
+          if (migrationResponse.ok) migrated.push(await migrationResponse.json());
+        }
+        setLessons(migrated);
+      } catch { setMessage('Không thể tải danh sách bài học từ máy chủ.'); }
+    };
+    loadLessons();
+  }, [user.idToken]);
 
   const chooseVideo = (file) => {
     if (!file) return;
