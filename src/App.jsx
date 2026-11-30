@@ -359,8 +359,22 @@ function WatchLessonPage() {
   });
   const [comment, setComment] = useState('');
   useEffect(() => {
-    fetch('/api/comments').then((response) => response.ok ? response.json() : []).then(setComments).catch(() => {});
-  }, []);
+    const loadComments = async () => {
+      try {
+        const response = await fetch('/api/comments');
+        const items = response.ok ? await response.json() : [];
+        if (items.length > 0 || !user?.idToken) { setComments(items); return; }
+        const oldComments = JSON.parse(localStorage.getItem('tayphuongtu_comments') || '[]').filter((item) => item.text);
+        const migrated = [];
+        for (const oldComment of oldComments) {
+          const migrationResponse = await fetch('/api/comments', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.idToken}` }, body: JSON.stringify({ text: oldComment.text }) });
+          if (migrationResponse.ok) migrated.push(await migrationResponse.json());
+        }
+        setComments(migrated);
+      } catch { setComments([]); }
+    };
+    loadComments();
+  }, [user?.idToken]);
   useEffect(() => {
     fetch('/api/lessons').then((response) => response.ok ? response.json() : []).then((items) => {
       setLessons(items);
